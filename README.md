@@ -27,9 +27,9 @@ An AI-powered application that transforms recorded video lectures into an **inte
 
 Study RAG uses a **Retrieval-Augmented Generation (RAG)** pipeline to turn video lectures into an interactive Q&A system:
 
-1. **You provide videos** — either by pasting a YouTube URL or uploading local video files through the web interface.
-2. **The system processes them** — it extracts audio, transcribes speech to text, splits the transcript into chunks, and stores vector embeddings in a local database.
-3. **You ask questions** — type any question about your lecture content, and the system retrieves the most relevant transcript chunks, feeds them as context to a local LLM, and streams back a detailed answer with exact video timestamps so you can jump to the right spot in your lecture.
+1. **You provide videos** — either by pasting a YouTube URL or uploading local video files into a study session through the web interface.
+2. **The system processes them** — it extracts audio, transcribes speech to text, splits the transcript into chunks, and stores vector embeddings in a local ChromaDB collection.
+3. **You ask questions** — type any question about your lecture content, and the system retrieves the most relevant transcript chunks, generates and verifies a grounded answer with a local LLM, and displays the response along with exact video timestamp references so you can jump to the right spot in your lecture.
 
 ---
 
@@ -37,62 +37,70 @@ Study RAG uses a **Retrieval-Augmented Generation (RAG)** pipeline to turn video
 
 ### Backend
 
-The backend is a collection of Python modules, each responsible for one stage of the data pipeline:
+The backend is a collection of Python modules, each responsible for one stage of the data pipeline and session storage:
 
 #### 1. `Youtube_video_downloader.py` — Video Acquisition
-Downloads videos from YouTube using `yt-dlp`. Accepts a URL and a target directory, supports a progress-hook callback for real-time download progress in the UI, and saves the video in its best available quality.
+Downloads videos from YouTube using `yt-dlp`. Accepts a URL and a target directory, supports a progress-hook callback for real-time download progress in the UI, skips playlists (`noplaylist`), and downloads HTTPS streams up to 720p merged into `.mkv`.
 
 #### 2. `Video_to_MP3.py` — Audio Extraction
 Extracts the audio track from video files (`.mp4`, `.webm`, `.mkv`) using `ffmpeg` via a subprocess call. It sanitises filenames to avoid filesystem issues and supports both batch conversion (an entire directory) and single-file conversion used by the frontend.
 
 #### 3. `MP3_to_JSON.py` — Speech-to-Text Transcription
 Transcribes audio files into structured JSON using **Faster-Whisper** (a CTranslate2-optimised port of OpenAI's Whisper). Key details:
-- Uses the `large-v3` model for high accuracy.
-- Runs on **CUDA (GPU)** by default and automatically falls back to **CPU** if no compatible GPU is detected.
-- The `translate` task is used, so non-English lectures are automatically translated to English during transcription.
+- Standalone mode defaults to `large-v3`; the Streamlit UI lets you choose between `small` (faster) and `large-v3` (higher accuracy).
+- Supports **NVIDIA GPU (CUDA)** and **CPU** execution.
+- Uses the `translate` task, so non-English lectures are automatically translated to English during transcription.
 - Output JSON includes the full transcript text, per-segment timestamps, detected language, and language probability.
 
 #### 4. `Create_embeddings.py` — Vector Embedding & Indexing
 Generates vector embeddings for each transcript chunk using Ollama's `bge-m3` embedding model and stores them in **ChromaDB** (a local, persistent vector database). Features include:
-- **Robust batch processing** — sends chunks in batches of 50; if a batch fails, it falls back to one-by-one processing to isolate and skip problematic chunks.
-- **Upsert logic** — uses `collection.upsert()` so re-processing a video won't create duplicate entries.
+- **Robust batch processing** — sends chunks in batches of 50; if a batch fails, it falls back to one-by-one processing to isolate and skip problematic chunks, and manages Ollama `keep_alive` cleanly between indexing and generation.
+- **Upsert & per-session collections** — uses `collection.upsert()` to avoid duplicate entries and isolates embeddings into session-specific ChromaDB collections.
 - Each stored chunk includes metadata (source filename, start/end timestamps) for accurate citation.
 
 #### 5. `Process_Incoming_updated.py` — Query & Answer Generation
 Handles the RAG query pipeline end-to-end:
-1. Embeds the user's question with `bge-m3`.
-2. Queries ChromaDB for the top 9 most relevant transcript chunks.
-3. **Dynamically detects the course subject** from the retrieved video titles (using keyword frequency analysis), so the system prompt adapts to any course — Cloud Computing, DBMS, Machine Learning, etc.
-4. Constructs a detailed prompt with the context chunks and sends it to **Ollama's `llama3.1:8b`** model.
-5. Supports both **blocking** (`answer_question`) and **streaming** (`answer_question_stream`) response modes; the frontend uses streaming for a real-time typing effect.
+1. Embeds the user's question (and multi-view/follow-up terms) with `bge-m3`.
+2. Queries the active session's ChromaDB collection (retrieving up to 12 chunks, plus focused/comparison lookup helpers when needed).
+3. **Dynamically detects the course subject** from the retrieved video titles (using keyword frequency analysis) and incorporates recent conversation turns for follow-up questions.
+4. Constructs a grounded prompt and generates + checks answers against the lecture excerpts using **Ollama's `qwen3:8b`** model (`validate_draft`, `check_depth`).
+5. Supports both checked single-response (`answer_question`, used by the Streamlit UI) and streaming (`answer_question_stream`) modes.
+
+#### 6. `study_sessions.py` — Session & Library Management
+Manages multi-session workspaces via `Library` backed by SQLite (`Backend/sessions/library.sqlite3`):
+- Creates, renames, lists, and deletes named study sessions, keeping a `Default Session` available at all times.
+- Isolates each session's videos, extracted audio, transcripts, persistent chat history, and ChromaDB collection.
+- Deletes individual videos (and their matching audio, transcript, and ChromaDB vectors) or entire sessions cleanly.
 
 ---
 
 ### Frontend
 
 #### `app.py` — Streamlit Web Interface
-A single-page **Streamlit** application that ties all backend modules together into a polished, user-friendly interface:
+A single-page **Streamlit** application that ties all backend modules together into an interactive study workspace:
 
 - **Sidebar Panel:**
-  - **Database Status** — shows the number of indexed chunks and processed videos at a glance, with a green "Ready" or yellow "No Data Yet" badge.
+  - **Study Sessions** — create, switch, rename, and delete study sessions, or remove individual videos from the current session.
+  - **Database Status** — shows the number of indexed chunks and processed videos at a glance, with a green "Database Ready" or yellow "No Data Yet" badge.
   - **YouTube Download** — paste a URL and download with a live progress bar.
   - **Local Upload** — drag-and-drop or browse for `.mp4` / `.webm` / `.mkv` files.
-  - **Process Pipeline** — one-click button to run the full Convert → Transcribe → Embed pipeline on all unprocessed videos, with per-step status updates.
+  - **Whisper & Processing Controls** — select the Whisper model (`small` or `large-v3`) and device (`Auto (prefer NVIDIA GPU)`, `NVIDIA GPU`, `CPU`), then run the Convert → Transcribe → Embed pipeline with per-step status updates and a stage-by-stage **processing performance dashboard**.
+  - **Automatic Ollama Startup** — automatically starts a local Ollama instance (`127.0.0.1:11434`) if installed and not already running.
 
 - **Main Chat Area:**
   - A conversational chat interface with suggestion chips for first-time users.
-  - Streamed AI responses with **source citation pills** showing the exact video name and timestamp.
-  - Full chat history persistence within a session.
+  - Evidence-checked AI responses with an expandable **Lecture references** section showing video names and timestamps.
+  - Persistent chat history saved per session in SQLite.
 
 - **Design:**
   - Custom CSS with Inter font, glassmorphism effects, gradient accents, and a dark-mode colour scheme.
-  - The Whisper model is loaded once via `@st.cache_resource` and shared across all reruns for performance.
+  - The Whisper model is cached via `@st.cache_resource` across reruns for faster repeated processing.
 
 ---
 
 ## Architecture
 
-The system follows a standard two-pipeline RAG architecture:
+The system follows a two-pipeline RAG architecture with per-session isolation:
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -110,10 +118,11 @@ The system follows a standard two-pipeline RAG architecture:
 ┌─────────────────────────────────────────────────────────────────┐
 │                       QUERY PIPELINE                            │
 │                                                                 │
-│  User Question ──► bge-m3 ──► ChromaDB (similarity search)      │
+│  Question + History ──► bge-m3 ──► ChromaDB (session collection)│
 │                                                                 │
-│  Top-9 Chunks + Question ──► llama3.1:8b (Ollama) ──► Answer    │
-│                                                     + Sources   │
+│  Retrieved Chunks + Question ──► qwen3:8b (Ollama) ──► Checked  │
+│                                    + Validation       Answer    │
+│                                                     + References│
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -126,10 +135,11 @@ The system follows a standard two-pipeline RAG architecture:
 | **Language** | Python 3.13+ | Core application language |
 | **Package Manager** | [uv](https://github.com/astral-sh/uv) | Fast Python package and project manager |
 | **Frontend** | [Streamlit](https://streamlit.io/) | Interactive web UI |
-| **Transcription** | [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) (large-v3) | Speech-to-text (with GPU acceleration) |
+| **Transcription** | [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) (`small` / `large-v3`) | Speech-to-text (GPU or CPU) |
 | **Embeddings** | [Ollama](https://ollama.com/) + `bge-m3` | Text → vector embeddings |
-| **LLM** | [Ollama](https://ollama.com/) + `llama3.1:8b` | Answer generation |
+| **LLM** | [Ollama](https://ollama.com/) + `qwen3:8b` | Grounded answer generation & verification |
 | **Vector Database** | [ChromaDB](https://www.trychroma.com/) | Local persistent vector storage & retrieval |
+| **Session Storage** | SQLite | Persistent study sessions & chat histories |
 | **Video Download** | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | YouTube video downloading |
 | **Audio Extraction** | [ffmpeg](https://ffmpeg.org/) | Video → audio conversion |
 
@@ -167,7 +177,7 @@ Make sure you have the following installed on your system before proceeding:
    - Verify: `ollama --version`
 
 5. **NVIDIA GPU + CUDA** *(optional but highly recommended)*
-   - A CUDA-capable GPU dramatically speeds up Whisper transcription. Without one, the system falls back to CPU (much slower but still functional).
+   - A CUDA-capable GPU dramatically speeds up Whisper transcription. Without one, the system falls back to CPU (slower, but still functional).
 
 ---
 
@@ -175,7 +185,7 @@ Make sure you have the following installed on your system before proceeding:
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/UrbesLab/offline-study-rag.git
+   git clone https://github.com/Urbesh/offline-study-rag.git
    cd offline-study-rag
    ```
 
@@ -187,16 +197,16 @@ Make sure you have the following installed on your system before proceeding:
 
 3. **Pull the required Ollama models:**
    ```bash
-   ollama pull llama3.1:8b
+   ollama pull qwen3:8b
    ollama pull bge-m3
    ```
-   > **Note:** `llama3.1:8b` is approximately 4.7 GB and `bge-m3` is approximately 1.2 GB. These only need to be downloaded once.
+   > **Note:** Both models only need to be downloaded once; after that, inference and embeddings run completely offline.
 
 ---
 
 ### Running the Application
 
-1. **Start the Ollama server** (if it isn't already running):
+1. **Start the Ollama server** *(optional — the Streamlit app will also attempt to start local Ollama automatically if it is offline)*:
    ```bash
    ollama serve
    ```
@@ -210,7 +220,10 @@ Make sure you have the following installed on your system before proceeding:
 
 4. **Start using it:**
    - Use the sidebar to download a YouTube video or upload a local video file.
-   - Click **"Process All Videos"** to run the full pipeline.
+   - Choose a Whisper model and transcription device, then click **"Process All Videos"**.
+   - **small** is the Streamlit default for faster loading and decoding. Select **large-v3** for the previous accuracy settings. Both translate lectures to English.
+   - **Auto (prefer NVIDIA GPU)** reports initialization errors and can fall back to CPU. Select **NVIDIA GPU** to surface the CUDA error and keep processing on the GPU. CUDA requires the NVIDIA runtime libraries matched to CTranslate2. See the [Faster-Whisper GPU requirements](https://github.com/SYSTRAN/faster-whisper#gpu).
+   - The first use of each model may download its files. Run it once while online so the cached model is available for offline use.
    - Once processing is complete, ask questions in the chat!
 
 ---
@@ -225,13 +238,16 @@ offline-study-rag/
 │   ├── MP3_to_JSON.py                # Transcribes audio with Faster-Whisper
 │   ├── Create_embeddings.py          # Generates embeddings & indexes in ChromaDB
 │   ├── Process_Incoming_updated.py   # RAG query pipeline (retrieval + LLM)
-│   ├── Videos/                       # Downloaded / uploaded video files
-│   └── transcripts/                  # Generated JSON transcripts
+│   ├── study_sessions.py             # SQLite-backed study session & library manager
+│   ├── chroma_db/                    # Local ChromaDB vector store (gitignored)
+│   └── sessions/                     # Session database & per-session media/transcripts (gitignored)
 ├── Frontend/
 │   └── app.py                        # Streamlit web application
 ├── pyproject.toml                    # Project metadata & dependencies
-├── uv.lock                          # Locked dependency versions
+├── uv.lock                           # Locked dependency versions
 ├── .python-version                   # Python version pin (3.13)
+├── .gitignore                        # Git ignore rules
+├── CHANGELOG.md                      # Project changelog
 ├── LICENSE                           # MIT License
 └── README.md                         # This file
 ```

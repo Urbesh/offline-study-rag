@@ -7,7 +7,9 @@ def download_youtube_video(url, download_path, progress_hook=None):
         print(f"Created directory: {download_path}")
 
     ydl_opts = {
-        'format': 'best',
+        'format': 'bv[height<=720][protocol=https]+ba[protocol=https]/b/bv+ba',
+        'merge_output_format': 'mkv',
+        'noplaylist': True,
         'outtmpl': os.path.join(download_path, '%(title)s.%(ext)s'),
         'quiet': False,
     }

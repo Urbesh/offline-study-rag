@@ -14,6 +14,7 @@ def create_embeddings_robust(text_list):
         
         r = requests.post("http://localhost:11434/api/embed", json={
             "model": "bge-m3",
+            "keep_alive": 0 if i + len(batch) == len(text_list) else "30s",
             "input": batch
         })
         
@@ -27,6 +28,7 @@ def create_embeddings_robust(text_list):
             for idx, text in zip(batch_indices, batch):
                 r_single = requests.post("http://localhost:11434/api/embed", json={
                     "model": "bge-m3",
+                    "keep_alive": 0 if idx == len(text_list) - 1 else "30s",
                     "input": [text]
                 })
                 data_single = r_single.json()
@@ -39,9 +41,9 @@ def create_embeddings_robust(text_list):
                     
     return all_embeddings, valid_indices
 
-def index_json_into_chroma(json_path, chroma_dir):
+def index_json_into_chroma(json_path, chroma_dir, collection_name="transcripts"):
     client = chromadb.PersistentClient(path=chroma_dir)
-    collection = client.get_or_create_collection(name="transcripts")
+    collection = client.get_or_create_collection(name=collection_name)
     
     with open(json_path, encoding="utf-8") as f:
         content = json.load(f)
@@ -93,9 +95,9 @@ def index_json_into_chroma(json_path, chroma_dir):
         print(f"No valid embeddings could be generated for {json_file}.\n")
         return 0
 
-def get_collection_count(chroma_dir):
+def get_collection_count(chroma_dir, collection_name="transcripts"):
     client = chromadb.PersistentClient(path=chroma_dir)
-    collection = client.get_or_create_collection(name="transcripts")
+    collection = client.get_or_create_collection(name=collection_name)
     return collection.count()
 
 def index_all_transcripts():
