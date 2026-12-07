@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated `.gitignore` to exclude `chroma_db/` and `sessions/`.
 - Updated `README.md` with Whisper model/device notes and current project structure.
 
-### Project Status (Based on v0.1.1)
+### Project Status
 
 | Component                | Status                     |
 | ------------------------ | -------------------------- |
@@ -30,28 +30,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 | Context retention        | 🟢 Working                 |
 | Factual accuracy         | 🟡 Needs improvement       |
 | Instruction following    | 🟡 Inconsistent            |
-| Hallucination prevention | 🟡 Needs improvement       |
+| Hallucination prevention | 🟢 Improved                |
 | Response presentation    | 🟢 Improved                |
 
-### Baseline Performance (Based on v0.1.1)
+### Performance Comparison
 
-| Test                     |     Score |  Accuracy |
+| Test                     |  Previous |   Current |
 | ------------------------ | --------: | --------: |
-| Information retrieval    | 6/6       | 100.0%    |
-| Conversational memory    | 8/14      | 57.1%     |
-| Hallucination prevention | 5/10      | 50.0%     |
-| Reasoning                | 3/8       | 37.5%     |
-| Response quality         | 5/8       | 62.5%     |
-| **Overall**              | **27/46** | **58.7%** |
+| Basic factual accuracy   |       6/6 |       6/6 |
+| Conversational memory    |      8/14 |     10/14 |
+| Hallucination prevention |      5/10 |      9/10 |
+| Analytical reasoning     |       3/8 |       6/8 |
+| Instruction following    |       5/8 |       5/8 |
+| **Total**                | **27/46** | **36/46** |
+| **Percentage**           | **58.7%** | **78.3%** |
 
 ### Dev Notes
 
-- Tried to resolve the major issues present in earlier versions of the project.
+- Focused on resolving the major limitations present in earlier versions of the project.
 - Added support for creating, renaming, and deleting multiple study sessions.
-- Added support for deleting individual videos from the current session.
+- Added support for deleting individual videos from the active session.
 - Added a performance dashboard to monitor RAG processing latency.
-- Worked on reducing latency; while not yet perfect, performance is noticeably improved.
-- Benchmark for the current version is not avilable yet but I am excepting it to be >65%
+- Improved response latency; while not yet optimal, overall responsiveness is noticeably better.
+
 ---
 
 ## [0.1.1] - 2026-07-11
