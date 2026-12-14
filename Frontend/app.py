@@ -691,6 +691,28 @@ with st.sidebar:
 if state.get(f"performance_{sid}"):
     performance_dashboard(state[f"performance_{sid}"], sid)
 
+
+
+
+def show_trace(trace):
+    st.caption(f"{trace['mode'].title()} · Retrieval {trace['retrieval_s']:.2f}s · "
+               f"Generation {trace['generation_s']:.2f}s · Total {trace['total_s']:.2f}s")
+    st.caption(f"{trace['calls']} model calls · {trace['retries']} retries · "
+               f"{trace['fallbacks']} fallbacks · {len(trace['issues'])} validation issues")
+    for issue in trace["issues"]:
+        st.text(f"Attempt {issue['attempt']} · {issue['item']} · {issue['reason']}")
+
+
+# Only enable diagnostics on an explicitly launched, loopback-only server.
+developer_mode = (
+    "--developer" in sys.argv[1:]
+    and st.get_option("server.address") == "127.0.0.1"
+)
+if developer_mode:
+    with st.expander("Developer tools · Answer diagnostics"):
+        st.caption("Latest answer in this session")
+        trace_box = st.container()
+
 suggested = None
 # Welcome header (only when chat is empty)
 if not st.session_state.chat_history:
@@ -756,8 +778,10 @@ if user_input:
             try:
                 ensure_ollama()
                 with st.spinner("Checking the answer against your lecture…"):
+                    if developer_mode:
+                        state["trace_"+sid] = {}
                     full_response, sources = answer_question(
-                        user_input, CHROMA_DIR, collection, history=state.chat_history[:-1]
+                        user_input, CHROMA_DIR, collection, history=state.chat_history[:-1], diagnostics=state["trace_"+sid] if developer_mode else None
                     )
                 st.markdown(full_response)
 
@@ -784,3 +808,10 @@ if user_input:
                 )
 
     library.append(sid, state.chat_history[-2:])
+
+if developer_mode:
+    with trace_box:
+        if state.get("trace_"+sid):
+            show_trace(state["trace_"+sid])
+        else:
+            st.caption("Ask a question to collect timings.")
