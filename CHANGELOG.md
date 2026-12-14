@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-14
+
+### Added
+
+- Developer diagnostics panel (`Developer tools · Answer diagnostics` and `show_trace`) in `Frontend/app.py`, enabled on `127.0.0.1` when launched with `--developer`, displaying retrieval/generation/total timings, model call counts, retries, fallbacks, and validation issues.
+- Per-request execution tracing (`ContextVar("study_trace")`, `record_issue`, and `diagnostics` parameter on `answer_question`) in `Backend/Process_Incoming_updated.py`.
+- Audience-adaptive response shaping (`BEGINNER`, `ADVANCED`, `DETAIL_QUERY`, and `response_shape`) in `Backend/Process_Incoming_updated.py` to tailor depth and style for beginner/ELI5, academic, and exact-detail questions.
+- Span-constrained evidence selection (`evidence_options`), structured fallback formatting (`fallback`), and scope-narrowing safeguards (`narrow_payment_claim`) in `Backend/Process_Incoming_updated.py`.
+
+### Changed
+
+- Updated `TUTOR_STYLE` and prompt instructions in `Backend/Process_Incoming_updated.py` to adapt vocabulary to the target audience, distinguish teaching analogies from lecture events, and keep named categories separate from application examples.
+- Updated `search_text` and `prepare_answer` in `Backend/Process_Incoming_updated.py` to strip trailing audience phrases from search terms and prioritize subject-matching passages for `DETAIL_QUERY` questions.
+- Replaced `check_depth` with `check_coverage` and `style_issue` in `Backend/Process_Incoming_updated.py` to separate factual coverage from retry-only style checks, detect duplicate sentences and truncated responses (`done_reason == "length"`), and preserve verified concise drafts when exact metrics are missing.
+- Updated `checked_answers` and `bullet_summary` in `Backend/Process_Incoming_updated.py` to disable thinking mode (`think=False`), handle transient retry errors when a verified draft is available, and track retry/fallback telemetry.
+
+### Benchmarks
+
+| Metric                       | Previous |      Latest |
+| ---------------------------- | -------: | ----------: |
+| Manual quality score         |    78.3% |   **87.0%** |
+| Questions requiring fallback |        9 |       **1** |
+| Validation retries           |       10 |       **3** |
+| Model calls                  |       32 |      **25** |
+| Average response time        |    9.23s |   **6.66s** |
+| Total benchmark time         |  212.27s | **153.27s** |
+
+### Dev Notes
+
+- Reduced unnecessary answer rejection.
+- Prevented rule numbers from being mistaken for invented facts.
+- Improved handling of unsupported spending-limit assumptions.
+- Changed retries to avoid repeating rejected answers.
+- Improved responses to questions requesting missing information.
+- I think this is the best I can do with the current state of my knowledge. I know answer quality can be improved with model changes and other tweaks, but I'm not sure how to implement them without making things worse. At least for now, I will stop improving the answer generation part and move on to CPU and GPU optimization. Since recent Python versions offer free-threaded builds without the GIL, I will try to parallelize the pipeline with multithreading after acquiring sufficient knowledge about it. Recent builds were completed quickly thanks to Codex and Claude, but relying solely on AI agents without having the proper knowledge is like running through a field of landmines—so I will use AI agents as a tool, not as a crutch.
+
+---
+
 ## [0.2.0] - 2026-12-08
 
 ### Added
