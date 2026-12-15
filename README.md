@@ -14,9 +14,10 @@ An AI-powered application that transforms recorded video lectures into an **inte
   - [Frontend](#frontend)
 - [Architecture](#-architecture)
 - [Tech Stack](#-tech-stack)
-- [Getting Started](#-getting-started)
+- [Getting Started](#getting-started)
   - [Prerequisites](#prerequisites)
   - [Installation](#installation)
+  - [Hardware compatibility](#hardware-compatibility)
   - [Running the Application](#running-the-application)
 - [Project Structure](#-project-structure)
 - [Changelog](#changelog)
@@ -64,7 +65,7 @@ Handles the RAG query pipeline end-to-end:
 1. Embeds the user's question (and multi-view/follow-up terms) with `bge-m3`.
 2. Queries the active session's ChromaDB collection (retrieving up to 12 chunks, plus focused/comparison lookup helpers when needed).
 3. **Dynamically detects the course subject** from the retrieved video titles (using keyword frequency analysis) and incorporates recent conversation turns for follow-up questions.
-4. Constructs a grounded prompt and generates + checks answers against the lecture excerpts using **Ollama's `qwen3:8b`** model (`validate_draft`, `check_depth`).
+4. Constructs a grounded prompt and generates + checks answers against the lecture excerpts using a local Ollama chat model selected by the Streamlit runtime.
 5. Supports both checked single-response (`answer_question`, used by the Streamlit UI) and streaming (`answer_question_stream`) modes.
 
 #### 6. `study_sessions.py` — Session & Library Management
@@ -121,7 +122,7 @@ The system follows a two-pipeline RAG architecture with per-session isolation:
 │                                                                 │
 │  Question + History ──► bge-m3 ──► ChromaDB (session collection)│
 │                                                                 │
-│  Retrieved Chunks + Question ──► qwen3:8b (Ollama) ──► Checked  │
+│  Retrieved Chunks + Question ──► Local LLM (Ollama) ──► Checked  │
 │                                    + Validation       Answer    │
 │                                                     + References│
 └─────────────────────────────────────────────────────────────────┘
@@ -138,7 +139,7 @@ The system follows a two-pipeline RAG architecture with per-session isolation:
 | **Frontend** | [Streamlit](https://streamlit.io/) | Interactive web UI |
 | **Transcription** | [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) (`small` / `large-v3`) | Speech-to-text (GPU or CPU) |
 | **Embeddings** | [Ollama](https://ollama.com/) + `bge-m3` | Text → vector embeddings |
-| **LLM** | [Ollama](https://ollama.com/) + `qwen3:8b` | Grounded answer generation & verification |
+| **LLM** | [Ollama](https://ollama.com/) + an automatically selected local chat model | Grounded answer generation & verification |
 | **Vector Database** | [ChromaDB](https://www.trychroma.com/) | Local persistent vector storage & retrieval |
 | **Session Storage** | SQLite | Persistent study sessions & chat histories |
 | **Video Download** | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | YouTube video downloading |
@@ -196,12 +197,33 @@ Make sure you have the following installed on your system before proceeding:
    ```
    This creates a virtual environment (`.venv`) and installs all dependencies from `pyproject.toml` and `uv.lock` automatically.
 
-3. **Pull the required Ollama models:**
-   ```bash
-   ollama pull qwen3:8b
+3. **Install BGE-M3 for lecture indexing and search.** Every configuration uses this embedding model.
+
+   ```powershell
    ollama pull bge-m3
    ```
-   > **Note:** Both models only need to be downloaded once; after that, inference and embeddings run completely offline.
+
+4. **Install one chat model** using the command for your GPU below. For example, an RTX 3050 with 4 GB of VRAM can start with `ollama pull qwen3:4b`.
+
+### Hardware compatibility
+
+Use `nvidia-smi` to check your NVIDIA GPU's total and available VRAM. The table assumes a 4,096-token context and one GPU workload at a time. Choose the Whisper setting in the app when processing a video.
+
+| GPU VRAM | Recommended chat model | Approx. download | Whisper setting | PowerShell command |
+| --- | --- | ---: | --- | --- |
+| 2 GB | Qwen3 0.6B | 523 MB | Small on CPU | `ollama pull qwen3:0.6b` |
+| 4 GB | Qwen3 4B | 2.5 GB | Small | `ollama pull qwen3:4b` |
+| 6 GB | Qwen3 4B | 2.5 GB | Small | `ollama pull qwen3:4b` |
+| 8 GB | Qwen3 8B | 5.2 GB | Small | `ollama pull qwen3:8b` |
+| 12 GB | Qwen3 14B | 9.3 GB | Large-v3 | `ollama pull qwen3:14b` |
+| 16 GB | Qwen3 14B | 9.3 GB | Large-v3 | `ollama pull qwen3:14b` |
+| 24 GB | Qwen3 32B | 20 GB | Large-v3 | `ollama pull qwen3:32b` |
+
+If memory is tight, try `ollama pull qwen3:1.7b` (1.4 GB). Smaller models may struggle with detailed comparisons and structured answers. For CPU-only systems, start with Qwen3 1.7B and select **CPU** for transcription.
+
+**How automatic selection works.** The Streamlit app checks installed local Ollama models and estimates which will fit in available NVIDIA VRAM. It can try another compatible model if loading or structured output fails. The sidebar shows the selected model. Switching chat models leaves your BGE-M3 lecture index intact.
+
+The [Ollama Qwen3 library](https://ollama.com/library/qwen3) lists download sizes. Allow extra memory for context and runtime buffers. Only Qwen3 8B on an 8 GB RTX 5060 has been tested end to end here. Other rows are starting points. Run `ollama list` to verify installation and `ollama ps` during an answer to check GPU or CPU use.
 
 ---
 
