@@ -286,6 +286,25 @@ offline-study-rag/
 
 <!-- CHANGELOG:START -->
 
+### [Unreleased]
+
+#### Added
+
+- Automatically selects an installed local Ollama chat model based on available NVIDIA VRAM and estimated memory needs. The sidebar shows the selected model and, while it is loaded, whether it runs on the GPU, CPU, or both.
+- The [README hardware guide](README.md#hardware-compatibility) lists recommended Qwen3 models for 2–24 GB GPUs, download sizes, PowerShell installation commands, Whisper settings, and a CPU-only option.
+- Video processing now runs in the background. You can switch study sessions and submit questions while a lecture is being transcribed. If the GPU is busy, the chat shows which task is running and how long your question has waited.
+- The sidebar shows GPU utilization, VRAM usage, and query cache hits so you can see when the GPU is working and when a search reuses an embedding.
+
+#### Changed
+
+- The Streamlit app can try another installed model if loading fails or the response does not match the required JSON schema. Changing chat models keeps the existing BGE-M3 index, so you can switch without reprocessing lectures.
+- The app keeps up to 64 recent query embeddings in memory. Repeating the same search can skip loading BGE-M3. Each search still checks the current study session, so newly indexed lectures can appear in the answer.
+- Transcription, indexing, and chat take turns using the GPU to reduce memory pressure on cards with limited VRAM. Before GPU transcription, the app asks Ollama to unload the last chat model used by the app. It releases Whisper before indexing begins.
+- Phase 2 uses the existing retrieval, answer generation, and validation logic. Existing sessions and indexed lectures work without reprocessing.
+
+<details>
+<summary>Older releases (0.2.1, 0.2.0, 0.1.1, 0.1.0)</summary>
+
 ### [0.2.1] - 2026-12-14
 
 #### Added
@@ -322,8 +341,7 @@ offline-study-rag/
 - Improved responses to questions requesting missing information.
 - I think this is the best I can do with the current state of my knowledge. I know answer quality can be improved with model changes and other tweaks, but I'm not sure how to implement them without making things worse. At least for now, I will stop improving the answer generation part and move on to CPU and GPU optimization. Since recent Python versions offer free-threaded builds without the GIL, I will try to parallelize the pipeline with multithreading after acquiring sufficient knowledge about it. Recent builds were completed quickly thanks to Codex and Claude, but relying solely on AI agents without having the proper knowledge is like running through a field of landmines—so I will use AI agents as a tool, not as a crutch.
 
-<details>
-<summary>Older releases (0.2.0, 0.1.1, 0.1.0)</summary>
+---
 
 ### [0.2.0] - 2026-12-08
 
